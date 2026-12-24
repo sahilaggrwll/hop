@@ -37,7 +37,7 @@ import org.json.JSONObject;
 
 /** Setup, pairing, and buttons for the Mac's music. */
 public final class MainActivity extends Activity {
-    private static final int DEFAULT_PORT = 48620;
+    private static final int DEFAULT_PORT = 48620, CALLS = 1;
 
     private Hub hub;
     private Ui ui;
@@ -145,6 +145,11 @@ public final class MainActivity extends Activity {
                     () -> hub.sendText(SendActivity.clipboardText(this)));
             ui.row(card, R.drawable.ic_grid, Ui.GREEN, "Add to Quick settings", "Copy to your Mac from anywhere",
                     this::addTile);
+            if (checkSelfPermission(Calls.PERMISSION) != PackageManager.PERMISSION_GRANTED) {
+                ui.pill(ui.row(card, R.drawable.ic_call, Ui.ORANGE, "Phone calls",
+                        "Answer or decline them on your Mac", null), "Allow",
+                        () -> requestPermissions(new String[] {Calls.PERMISSION}, CALLS));
+            }
             ui.note(page, "Text you copy on your Mac arrives here by itself. You can also select text in any app and "
                     + "choose Copy to Mac.");
         }
@@ -207,6 +212,13 @@ public final class MainActivity extends Activity {
             row.addView(new ProgressBar(this), new LinearLayout.LayoutParams(ui.dp(28), ui.dp(28)));
         }
         ui.row(card, R.drawable.ic_keyboard, Ui.GREEN, "Type an address", "If your Mac isn't listed", this::askAddress);
+    }
+
+    @Override public void onRequestPermissionsResult(int request, String[] names, int[] results) {
+        // After two refusals Android stops asking, so say where to find it.
+        if (request == CALLS && checkSelfPermission(Calls.PERMISSION) != PackageManager.PERMISSION_GRANTED) {
+            hub.toast("You can allow this later in App info > Permissions > Phone");
+        }
     }
 
     private void stopLooking() {

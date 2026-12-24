@@ -9,6 +9,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let clipboard = Clipboard()
     private let nowPlaying = NowPlaying()
     private let pairPanel = PairPanel()
+    private let callPanel = CallPanel()
 
     private var statusItem: NSStatusItem!
     private var pairing = Pairing.load()
@@ -45,6 +46,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         notifier.onReply = { [weak self] in self?.server.send(["t": "reply", "key": $0, "text": $1]) }
         notifier.onDismiss = { [weak self] in self?.server.send(["t": "dismiss", "key": $0]) }
         notifier.onCode = { [weak self] in self?.clipboard.write($0, secret: true) }
+        callPanel.onChoice = { [weak self] key, accept in
+            self?.server.send(["t": "call_cmd", "key": key, "cmd": accept ? "accept" : "decline"])
+        }
         clipboard.onCopy = { [weak self] in self?.server.send(["t": "clip", "text": $0]) }
         nowPlaying.onChange = { [weak self] in self?.sendMacTrack(withArt: $0) }
 
@@ -73,6 +77,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func phoneDisconnected() {
         clipboard.stop()
         nowPlaying.stop()
+        callPanel.close()
         battery = nil
         phoneTrack = nil
         isRinging = false
@@ -91,12 +96,20 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case "battery":
             battery = (message["level"] as? Int ?? 0, flag("charging"))
             refreshIcon()
+        case "notif" where (flag("canAnswer") || flag("canDecline")) && !flag("silent"):
+            callPanel.show(PhoneCall(
+                key: text("key"), app: text("app"), name: text("title"), detail: text("text"),
+                icon: picture("icon").flatMap(NSImage.init(data:)), photo: picture("photo").flatMap(NSImage.init(data:)),
+                canAnswer: flag("canAnswer"), canDecline: flag("canDecline")))
+        case "call_failed":
+            callPanel.failed(key: text("key"))
         case "notif":
             notifier.show(
                 key: text("key"), app: text("app"), title: text("title"), body: text("text"),
                 icon: picture("icon"), photo: picture("photo"), canReply: flag("canReply"), silent: flag("silent"))
         case "notif_gone":
             notifier.remove(key: text("key"))
+            callPanel.hide(key: text("key"))
         case "clip":
             clipboard.write(text("text"))
         case "media":

@@ -5,6 +5,7 @@
 Connects a Samsung phone to a Mac over your own Wi-Fi. No account, no cloud, no tracking.
 
 - Phone notifications on the Mac, with the app's own icon and replies. Dismissing on one clears the other.
+- Incoming calls stay on the Mac's screen while they ring, with buttons to accept or decline. You talk on the phone.
 - One-time codes arrive hidden. Touch ID shows and copies them.
 - Copy on the Mac, paste on the phone. One tap to go the other way.
 - Control the phone's music from the Mac. Whatever the Mac plays, YouTube in a browser included, shows up in the
@@ -19,8 +20,8 @@ Android phones should work too.
 
 ## Before you use it
 
-- **It's new.** Most features have been tested on a virtual Android 17 phone. The latest phone app, the app icons on Mac
-  notifications, and installing past Play Protect haven't been confirmed on a real Galaxy yet.
+- **It's new.** Most features have been tested on a virtual Android 17 phone. The latest phone app, answering calls, the app
+  icons on Mac notifications, and installing past Play Protect haven't been confirmed on a real Galaxy yet.
 - **The security hasn't been independently reviewed.** Hop uses standard encryption, but the way it's put together is
   its own. It handles your notifications and one-time codes, so read [how it's protected](#how-its-protected) and
   decide for yourself.
@@ -113,7 +114,12 @@ encrypted.
 - Both devices must be on the same Wi-Fi. Guest networks often block devices from seeing each other.
 - If Touch ID can't be used, such as with the lid closed, macOS asks for your password instead.
 - Hop never sends text that a password manager marks as secret.
-- Incoming calls show up on the Mac as a notification, but you answer or decline them on the phone.
+- To answer calls from the Mac, open Hop on the phone and tap **Allow** next to **Phone calls**. Android describes this as
+  making and managing phone calls. Hop uses it only when you press Accept or Decline on the Mac.
+- Accepting works for normal phone calls. For calls in apps such as WhatsApp, the Mac usually offers only Decline, because
+  Android doesn't let Hop open another app's call screen. If an app offers no buttons, the Mac shows a plain notification.
+- The sound of a call stays on the phone, or on earbuds connected to it.
+- The ✕ on a call only hides it. The phone keeps ringing.
 - The Mac's music leaves the phone's notification panel after ten minutes on pause.
 - If Hop goes quiet after some days, open **Settings > Battery > Background usage limits** on the phone and add it
   to **Never auto sleeping apps**.

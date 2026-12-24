@@ -328,6 +328,7 @@ final class Hub {
             case "ring" -> {
                 if (message.optBoolean("on")) ringer.start(); else ringer.stop();
             }
+            case "call_cmd" -> service.call(key, message.optString("cmd").equals("accept"));
             case "media_cmd" -> service.phonePlayer.perform(message.optString("cmd"));
             case "mac_media" -> macPlayer.update(message);
             case "note" -> toast(text);
