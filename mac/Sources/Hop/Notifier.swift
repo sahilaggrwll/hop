@@ -111,11 +111,9 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
-    /// Puts the phone app's icon on the left and the sender's photo on the right.
+    /// macOS always shows Hop's own icon on the left, so the phone app's icon goes on the right.
     private func dress(_ content: UNMutableNotificationContent, icon: Data?, photo: Data?) {
-        let hasIcon = icon.map { NotificationIcon.set($0, on: content) } ?? false
-        // Where macOS won't change the icon on the left, the app's icon goes on the right instead.
-        if let picture = photo ?? (hasIcon ? nil : icon), let attachment = attachment(picture) {
+        if let picture = NotificationPicture.make(icon: icon, photo: photo), let attachment = attachment(picture) {
             content.attachments = [attachment]
         }
     }
@@ -153,50 +151,38 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     }
 }
 
-/// Replaces Hop's icon on a notification with another one.
-///
-/// macOS has no public way to do this without Apple's approval, so it uses the private one. Every step is
-/// checked first, and if any is missing the notification simply keeps Hop's icon.
-private enum NotificationIcon {
-    static func set(_ png: Data, on content: UNMutableNotificationContent) -> Bool {
-        let setIcon = NSSelectorFromString("setIcon:"), withData = NSSelectorFromString("iconWithData:")
-        guard content.responds(to: setIcon),
-              let type = NSClassFromString("UNNotificationIcon") as AnyObject?, type.responds(to: withData),
-              let data = systemFormat(png),
-              let icon = type.perform(withData, with: data)?.takeUnretainedValue() else { return false }
-        content.perform(setIcon, with: icon)
-        return true
-    }
-
-    /// Notification Centre reads icons only in the system's own format, not as PNG.
-    private static func systemFormat(_ png: Data) -> NSData? {
-        dlopen("/System/Library/PrivateFrameworks/IconFoundation.framework/IconFoundation", RTLD_NOW)
-        let make = NSSelectorFromString("initWithCGImage:scale:"), bitmapData = NSSelectorFromString("bitmapData")
-        guard let image = padded(png), let type = NSClassFromString("IFImage"),
-              type.instancesRespond(to: make), type.instancesRespond(to: bitmapData),
-              let method = class_getMethodImplementation(type, make),
-              let blank = (type as AnyObject).perform(NSSelectorFromString("alloc"))?.takeUnretainedValue() else { return nil }
-        typealias Make = @convention(c) (AnyObject, Selector, CGImage, CGFloat) -> Unmanaged<AnyObject>?
-        let made = unsafeBitCast(method, to: Make.self)(blank, make, image, 2)?.takeRetainedValue()
-        return made?.perform(bitmapData)?.takeUnretainedValue() as? NSData
-    }
-
-    /// Android icons fill their square. Mac icons leave a margin, so add one to match.
-    private static func padded(_ png: Data) -> CGImage? {
-        guard let icon = NSImage(data: png) else { return nil }
-        let size = NSSize(width: 128, height: 128)
-        let image = NSImage(size: size, flipped: false) { rect in
-            icon.draw(in: rect.insetBy(dx: rect.width * 0.08, dy: rect.height * 0.08))
-            return true
-        }
-        var rect = NSRect(origin: .zero, size: size)
+/// The app's icon, or the sender's photo with the app's icon in its corner.
+enum NotificationPicture {
+    static func make(icon: Data?, photo: Data?) -> Data? {
+        guard let icon = icon.flatMap(NSImage.init(data:)) else { return photo }
+        let side = 192
         guard let bitmap = NSBitmapImageRep(
-            bitmapDataPlanes: nil, pixelsWide: 128, pixelsHigh: 128, bitsPerSample: 8, samplesPerPixel: 4,
-            hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return nil }
+            bitmapDataPlanes: nil, pixelsWide: side, pixelsHigh: side, bitsPerSample: 8, samplesPerPixel: 4,
+            hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+              let context = NSGraphicsContext(bitmapImageRep: bitmap) else { return nil }
         NSGraphicsContext.saveGraphicsState()
         defer { NSGraphicsContext.restoreGraphicsState() }
-        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
+        NSGraphicsContext.current = context
+        context.imageInterpolation = .high
+
+        let full = NSRect(x: 0, y: 0, width: side, height: side)
+        guard let photo = photo.flatMap(NSImage.init(data:)) else {
+            draw(icon, in: full, NSBezierPath(roundedRect: full, xRadius: 44, yRadius: 44))
+            return bitmap.representation(using: .png, properties: [:])
+        }
+        let face = NSRect(x: 0, y: 28, width: 164, height: 164), badge = NSRect(x: 92, y: 0, width: 100, height: 100)
+        draw(photo, in: face, NSBezierPath(ovalIn: face))
+        context.compositingOperation = .clear // a gap around the icon
+        NSBezierPath(roundedRect: badge.insetBy(dx: -8, dy: -8), xRadius: 31, yRadius: 31).fill()
+        context.compositingOperation = .sourceOver
+        draw(icon, in: badge, NSBezierPath(roundedRect: badge, xRadius: 24, yRadius: 24))
+        return bitmap.representation(using: .png, properties: [:])
+    }
+
+    private static func draw(_ image: NSImage, in rect: NSRect, _ shape: NSBezierPath) {
+        NSGraphicsContext.saveGraphicsState()
+        shape.addClip()
         image.draw(in: rect)
-        return bitmap.cgImage(forProposedRect: &rect, context: nil, hints: nil)
+        NSGraphicsContext.restoreGraphicsState()
     }
 }

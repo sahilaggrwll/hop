@@ -11,6 +11,8 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$bin" "$app/Contents/MacOS/Hop"
 strip -x "$app/Contents/MacOS/Hop"
 cp Info.plist "$app/Contents/"
+# macOS keeps showing an old icon if the version number stays the same.
+plutil -replace CFBundleVersion -string "$(date +%Y%m%d.%H%M)" "$app/Contents/Info.plist"
 
 if [ icon.swift -nt .build/Hop.icns ] || [ Sources/Hop/HopMark.swift -nt .build/Hop.icns ]; then
     swiftc -parse-as-library icon.swift Sources/Hop/HopMark.swift -o .build/icon

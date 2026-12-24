@@ -4,7 +4,7 @@
 
 Connects a Samsung phone to a Mac over your own Wi-Fi. No account, no cloud, no tracking.
 
-- Phone notifications on the Mac, with the app's own icon and replies. Dismissing on one clears the other.
+- Phone notifications on the Mac, with replies and the app's icon on the right. Dismissing on one clears the other.
 - Incoming calls stay on the Mac's screen while they ring, with buttons to accept or decline. You talk on the phone.
 - One-time codes arrive hidden. Touch ID shows and copies them.
 - Copy on the Mac, paste on the phone. One tap to go the other way.
@@ -118,6 +118,7 @@ encrypted.
   making and managing phone calls. Hop uses it only when you press Accept or Decline on the Mac.
 - Accepting works for normal phone calls. For calls in apps such as WhatsApp, the Mac usually offers only Decline, because
   Android doesn't let Hop open another app's call screen. If an app offers no buttons, the Mac shows a plain notification.
+- macOS shows Hop's own icon on the left of every notification. Only Apple's apps can change that.
 - The sound of a call stays on the phone, or on earbuds connected to it.
 - The ✕ on a call only hides it. The phone keeps ringing.
 - The Mac's music leaves the phone's notification panel after ten minutes on pause.
@@ -158,13 +159,11 @@ macOS ties permissions to the exact build, so after rebuilding the Mac app it ma
 
 ### Private parts of macOS
 
-Three things use private parts of macOS, because there's no public way without a very broad permission or Apple's
+Two things use private parts of macOS, because there's no public way without a very broad permission or Apple's
 approval. They also rule out the Mac App Store. If a macOS update breaks one, the rest keeps working:
 
 - The music buttons: `MacControls.swift`
 - The title of what's playing: `NowPlaying.swift`
-- App icons on notifications: `NotificationIcon` in `Notifier.swift`. Without it they show Hop's icon, with the
-  app's icon on the right.
 
 ## Licence
 
