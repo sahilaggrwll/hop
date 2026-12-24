@@ -1,0 +1,12 @@
+dist/
+mac/.build/
+android/build/
+.DS_Store
+
+# Signing keys and pairing secrets must never be published
+*.keystore
+*.jks
+*.p12
+*.pem
+*.key
+pairing.json

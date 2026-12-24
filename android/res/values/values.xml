@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Hop</string>
+    <string name="send">Copy to Mac</string>
+
+    <!-- One UI's own colours. The accent comes from the phone, so it follows the user's palette. -->
+    <color name="page">#F6F6F6</color>
+    <color name="card">#FCFCFC</color>
+    <color name="text">#010101</color>
+    <color name="text_soft">#747474</color>
+    <color name="line">#14000000</color>
+    <color name="fill">#0F000000</color>
+    <color name="red">#DB332A</color>
+
+    <style name="App" parent="@android:style/Theme.DeviceDefault.DayNight">
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowBackground">@color/page</item>
+    </style>
+    <style name="Invisible" parent="@android:style/Theme.Translucent.NoTitleBar">
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
+</resources>
