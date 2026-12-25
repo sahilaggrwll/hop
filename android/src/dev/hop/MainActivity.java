@@ -145,10 +145,10 @@ public final class MainActivity extends Activity {
                     () -> hub.sendText(SendActivity.clipboardText(this)));
             ui.row(card, R.drawable.ic_grid, Ui.GREEN, "Add to Quick settings", "Copy to your Mac from anywhere",
                     this::addTile);
-            if (checkSelfPermission(Calls.PERMISSION) != PackageManager.PERMISSION_GRANTED) {
+            if (!Calls.allowed(this)) {
                 ui.pill(ui.row(card, R.drawable.ic_call, Ui.ORANGE, "Phone calls",
-                        "Answer or decline them on your Mac", null), "Allow",
-                        () -> requestPermissions(new String[] {Calls.PERMISSION}, CALLS));
+                        "See, answer or decline them on your Mac", null), "Allow",
+                        () -> requestPermissions(Calls.PERMISSIONS, CALLS));
             }
             ui.note(page, "Text you copy on your Mac arrives here by itself. You can also select text in any app and "
                     + "choose Copy to Mac.");
@@ -216,7 +216,7 @@ public final class MainActivity extends Activity {
 
     @Override public void onRequestPermissionsResult(int request, String[] names, int[] results) {
         // After two refusals Android stops asking, so say where to find it.
-        if (request == CALLS && checkSelfPermission(Calls.PERMISSION) != PackageManager.PERMISSION_GRANTED) {
+        if (request == CALLS && !Calls.allowed(this)) {
             hub.toast("You can allow this later in App info > Permissions > Phone");
         }
     }

@@ -20,8 +20,9 @@ Android phones should work too.
 
 ## Before you use it
 
-- **It's new.** Most features have been tested on a virtual Android 17 phone. The latest phone app, answering calls, the app
-  icons on Mac notifications, and installing past Play Protect haven't been confirmed on a real Galaxy yet.
+- **It's new.** Most features have been tested on a virtual Android 17 phone. Accepting and declining phone calls also works
+  on a real Galaxy S24. The app icons on Mac notifications, and installing past Play Protect, haven't been confirmed on a
+  real Galaxy yet.
 - **The security hasn't been independently reviewed.** Hop uses standard encryption, but the way it's put together is
   its own. It handles your notifications and one-time codes, so read [how it's protected](#how-its-protected) and
   decide for yourself.
@@ -114,8 +115,9 @@ encrypted.
 - Both devices must be on the same Wi-Fi. Guest networks often block devices from seeing each other.
 - If Touch ID can't be used, such as with the lid closed, macOS asks for your password instead.
 - Hop never sends text that a password manager marks as secret.
-- To answer calls from the Mac, open Hop on the phone and tap **Allow** next to **Phone calls**. Android describes this as
-  making and managing phone calls. Hop uses it only when you press Accept or Decline on the Mac.
+- To see and answer phone calls on the Mac, open Hop on the phone and tap **Allow** next to **Phone calls**. Android
+  describes this as making and managing phone calls. Hop uses it to tell when the phone is ringing, and when you press
+  Accept or Decline on the Mac. Without it, a Samsung phone's calls don't show up on the Mac at all.
 - Accepting works for normal phone calls. For calls in apps such as WhatsApp, the Mac usually offers only Decline, because
   Android doesn't let Hop open another app's call screen. If an app offers no buttons, the Mac shows a plain notification.
 - macOS shows Hop's own icon on the left of every notification. Only Apple's apps can change that.

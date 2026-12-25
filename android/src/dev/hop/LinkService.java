@@ -2,6 +2,7 @@ package dev.hop;
 
 import android.app.Notification;
 import android.app.PendingIntent;
+import android.app.Person;
 import android.app.RemoteInput;
 import android.content.BroadcastReceiver;
 import android.content.Context;
@@ -10,6 +11,7 @@ import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.Icon;
 import android.os.BatteryManager;
 import android.os.Bundle;
 import android.os.Parcelable;
@@ -111,7 +113,7 @@ public final class LinkService extends NotificationListenerService {
     @Override public void onNotificationPosted(StatusBarNotification sbn, RankingMap ranking) {
         if (hub == null || sbn.getPackageName().equals(getPackageName())) return;
         Notification n = sbn.getNotification();
-        boolean incomingCall = Calls.isRinging(n);
+        boolean incomingCall = calls.isRinging(sbn);
         if (incomingCall) ringing.add(sbn.getKey());
         else if (ringing.contains(sbn.getKey())) gone(sbn.getKey()); // answered, so take it off the Mac
         if (!incomingCall) {
@@ -136,9 +138,10 @@ public final class LinkService extends NotificationListenerService {
         boolean silent = (before != null && !incomingCall && (n.flags & Notification.FLAG_ONLY_ALERT_ONCE) != 0)
                 || (ranked && !rank.matchesInterruptionFilter()); // Do Not Disturb
 
+        String app = calls.app(sbn);
         JSONObject message = Hub.message("notif",
-                "key", sbn.getKey(), "app", appName(sbn.getPackageName()), "title", title, "text", body,
-                "icon", appIcon(sbn.getPackageName()), "photo", photo(n),
+                "key", sbn.getKey(), "app", appName(app), "title", title, "text", body,
+                "icon", appIcon(app), "photo", photo(n),
                 "canReply", replyAction(n) != null, "silent", silent,
                 "canAnswer", incomingCall && calls.can(true, sbn), "canDecline", incomingCall && calls.can(false, sbn));
         if (!hub.send(message)) {
@@ -235,7 +238,10 @@ public final class LinkService extends NotificationListenerService {
 
     /** The sender's photo, where the app gives one. */
     private String photo(Notification n) {
-        Drawable drawable = n.getLargeIcon() == null ? null : n.getLargeIcon().loadDrawable(this);
+        Icon icon = n.getLargeIcon();
+        Person caller = n.extras.getParcelable(Notification.EXTRA_CALL_PERSON, Person.class);
+        if (icon == null && caller != null) icon = caller.getIcon();
+        Drawable drawable = icon == null ? null : icon.loadDrawable(this);
         return drawable == null ? "" : Hub.encode(drawable, 128, Bitmap.CompressFormat.PNG);
     }
 }
