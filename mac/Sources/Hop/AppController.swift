@@ -21,6 +21,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var isRinging = false
     private var port = Server.defaultPort
     private var problem: String?
+    private var quitSignal: DispatchSourceSignal?
 
     // MARK: - Start
 
@@ -61,7 +62,23 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             forName: NSWorkspace.willSleepNotification, object: nil, queue: .main
         ) { [weak self] _ in self?.server.disconnect() }
 
+        // Quit in the usual way when told to by a signal too.
+        signal(SIGTERM, SIG_IGN)
+        quitSignal = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+        // From the run loop, because quitting waits for work on the main queue.
+        quitSignal?.setEventHandler { RunLoop.main.perform { NSApp.terminate(nil) } }
+        quitSignal?.resume()
+
         if pairing == nil { startPairing() } else { notifier.askPermission() }
+    }
+
+    /// macOS doesn't tell the phone when an app goes away. Without a goodbye, the phone would think it's still
+    /// connected for minutes, and what it sent in that time would be lost.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard server.isConnected else { return .terminateNow }
+        server.disconnect()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { sender.reply(toApplicationShouldTerminate: true) }
+        return .terminateLater
     }
 
     // MARK: - Phone
