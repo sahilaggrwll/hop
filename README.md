@@ -4,7 +4,7 @@
 
 Connects a Samsung phone to a Mac over your own Wi-Fi. No account, no cloud, no tracking.
 
-- Phone notifications on the Mac, with replies and the app's icon on the right. Dismissing on one clears the other.
+- Phone notifications pop up on the Mac with the app's own icon and replies. Dismissing on one clears the other.
 - Incoming calls stay on the Mac's screen while they ring, with buttons to accept or decline. You talk on the phone.
 - One-time codes arrive hidden. Touch ID shows and copies them.
 - Copy on the Mac, paste on the phone. One tap to go the other way.
@@ -21,8 +21,7 @@ Android phones should work too.
 ## Before you use it
 
 - **It's new.** Most features have been tested on a virtual Android 17 phone. Accepting and declining phone calls also works
-  on a real Galaxy S24. The app icons on Mac notifications, and installing past Play Protect, haven't been confirmed on a
-  real Galaxy yet.
+  on a real Galaxy S24. The Mac's pop-ups, and installing past Play Protect, haven't been confirmed with a real Galaxy yet.
 - **The security hasn't been independently reviewed.** Hop uses standard encryption, but the way it's put together is
   its own. It handles your notifications and one-time codes, so read [how it's protected](#how-its-protected) and
   decide for yourself.
@@ -119,8 +118,12 @@ encrypted.
   describes this as making and managing phone calls. Hop uses it to tell when the phone is ringing, and when you press
   Accept or Decline on the Mac. Without it, a Samsung phone's calls don't show up on the Mac at all.
 - Accepting works for normal phone calls. For calls in apps such as WhatsApp, the Mac usually offers only Decline, because
-  Android doesn't let Hop open another app's call screen. If an app offers no buttons, the Mac shows a plain notification.
-- macOS shows Hop's own icon on the left of every notification. Only Apple's apps can change that.
+  Android doesn't let Hop open another app's call screen. If an app offers no buttons, the Mac shows a plain pop-up.
+- Hop draws its pop-ups itself, because macOS puts Hop's own icon on any notification it draws. So they still appear while
+  a Focus is on or you're sharing your screen. **Pause Pop-Ups** in Hop's menu stops them, and calls too.
+- Every notification is also listed quietly in Notification Centre, with Hop's icon on the left and the app's on the right.
+- A pop-up leaves after six seconds, unless the pointer is on it or you're typing a reply. Clicking it dismisses the
+  notification on the phone too.
 - The sound of a call stays on the phone, or on earbuds connected to it.
 - The ✕ on a call only hides it. The phone keeps ringing.
 - The Mac's music leaves the phone's notification panel after ten minutes on pause.

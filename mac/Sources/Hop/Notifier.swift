@@ -3,19 +3,28 @@ import HopCore
 import LocalAuthentication
 import UserNotifications
 
-/// Shows the phone's notifications as normal Mac ones, with a reply box where the app allows it.
+/// Shows the phone's notifications as Hop's own pop-ups, and lists them quietly in Notification Centre.
 final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     var onReply: (String, String) -> Void = { _, _ in }
     var onDismiss: (String) -> Void = { _ in }
     /// A one-time code the user has just unlocked.
     var onCode: (String) -> Void = { _ in }
     private(set) var isBlocked = false
+    /// While paused, everything goes to Notification Centre without a pop-up or a sound.
+    var isPaused = UserDefaults.standard.bool(forKey: "paused") {
+        didSet {
+            UserDefaults.standard.set(isPaused, forKey: "paused")
+            if isPaused { popUps.closeAll() }
+        }
+    }
+
+    private let popUps = PopUps()
 
     private let center = UNUserNotificationCenter.current()
     /// Codes waiting for Touch ID, by notification. Only ever in memory.
     private var locked: [String: Locked] = [:]
 
-    private struct Locked { let code: String, text: String, who: String, icon: Data? }
+    private struct Locked { let code: String, text: String, who: String, app: String, icon: Data? }
 
     override init() {
         super.init()
@@ -32,6 +41,16 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
                 identifier: "code", actions: [UNNotificationAction(identifier: "unlock", title: "Copy Code")],
                 intentIdentifiers: [], options: .customDismissAction),
         ])
+        popUps.onCopyCode = { [weak self] in self?.unlock($0) }
+        popUps.onReply = { [weak self] key, text in
+            self?.center.removeDeliveredNotifications(withIdentifiers: [key])
+            self?.onReply(key, text)
+        }
+        popUps.onDismiss = { [weak self] key in
+            self?.locked[key] = nil
+            self?.center.removeDeliveredNotifications(withIdentifiers: [key])
+            self?.onDismiss(key)
+        }
     }
 
     func askPermission() {
@@ -55,14 +74,38 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         locked[key] = nil
         if let found = OneTimeCode(in: body) ?? OneTimeCode(in: title) {
             locked[key] = Locked(
-                code: found.code, text: body, who: OneTimeCode(in: title) == nil ? content.title : app, icon: icon)
+                code: found.code, text: body, who: OneTimeCode(in: title) == nil ? content.title : app, app: app,
+                icon: icon)
             content.body = OneTimeCode(in: body)?.hidden ?? body
             content.title = OneTimeCode(in: title)?.hidden ?? content.title
             content.categoryIdentifier = "code"
         }
         content.threadIdentifier = app
-        content.sound = silent ? nil : .default
-        content.interruptionLevel = silent ? .passive : .active
+        if !silent, !isPaused, !isLocked { NSSound(named: "Pop")?.play() }
+        deliver(content, key: key, app: app, icon: icon, photo: photo, silent: silent)
+    }
+
+    /// Hop's pop-ups can't be seen on the lock screen, so there macOS shows the notification itself.
+    private var isLocked: Bool {
+        (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool ?? false
+    }
+
+    private func deliver(
+        _ content: UNMutableNotificationContent, key: String, app: String, icon: Data?, photo: Data?, silent: Bool
+    ) {
+        let action: PopUp.Action? = switch content.categoryIdentifier {
+        case "message": .reply
+        case "code": .copyCode
+        default: nil
+        }
+        if !isPaused, !isLocked, !silent || popUps.isShowing(key) {
+            popUps.show(PopUp(
+                key: key, app: app, title: content.title, body: content.body,
+                icon: icon.flatMap(NSImage.init(data:)), photo: photo.flatMap(NSImage.init(data:)), action: action))
+        }
+        let loud = isLocked && !isPaused && !silent
+        content.sound = loud ? .default : nil
+        content.interruptionLevel = loud ? .active : .passive
         dress(content, icon: icon, photo: photo)
         // Reusing the phone's key means an updated notification replaces the old one.
         center.add(UNNotificationRequest(identifier: key, content: content, trigger: nil))
@@ -70,11 +113,13 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
 
     func remove(key: String) {
         locked[key] = nil
+        popUps.close(key: key)
         center.removeDeliveredNotifications(withIdentifiers: [key])
     }
 
     func removeAll() {
         locked = [:]
+        popUps.closeAll()
         center.removeAllDeliveredNotifications()
     }
 
@@ -103,15 +148,15 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
                     guard self.locked[key] != nil else { return }
                     content.body = OneTimeCode(in: item.text)?.hidden ?? "One-time code"
                     content.categoryIdentifier = "code"
-                    content.interruptionLevel = .passive
                 }
-                self.dress(content, icon: item.icon, photo: nil)
-                self.center.add(UNNotificationRequest(identifier: key, content: content, trigger: nil))
+                self.deliver(
+                    content, key: key, app: allowed ? "Code copied" : item.app, icon: item.icon, photo: nil,
+                    silent: !allowed)
             }
         }
     }
 
-    /// macOS always shows Hop's own icon on the left, so the phone app's icon goes on the right.
+    /// In Notification Centre macOS always shows Hop's own icon on the left, so the phone app's icon goes on the right.
     private func dress(_ content: UNMutableNotificationContent, icon: Data?, photo: Data?) {
         if let picture = NotificationPicture.make(icon: icon, photo: photo), let attachment = attachment(picture) {
             content.attachments = [attachment]
@@ -144,6 +189,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
                 self.unlock(key)
             } else {
                 self.locked[key] = nil
+                self.popUps.close(key: key)
                 self.onDismiss(key)
             }
             done()

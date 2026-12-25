@@ -11,7 +11,7 @@ final class CallPanel {
     /// The call's key, and true to accept it or false to decline.
     var onChoice: (String, Bool) -> Void = { _, _ in }
 
-    private var panel: NSPanel?
+    private var panel: CornerPanel?
     private var call: PhoneCall?
     private var view: CallView?
     private var timeout: Timer?
@@ -29,9 +29,9 @@ final class CallPanel {
             choose: { [weak self] in self?.choose($0) }, hide: { [weak self] in self?.close() })
         view.show(new)
         self.view = view
-        let panel = makePanel(view)
+        let panel = CornerPanel(view, isCall: true)
         self.panel = panel
-        panel.orderFrontRegardless()
+        Corner.shared.add(panel)
         NSSound(named: "Glass")?.play()
     }
 
@@ -48,7 +48,7 @@ final class CallPanel {
     /// Takes the panel away. It never declines the call.
     func close() {
         timeout?.invalidate()
-        panel?.orderOut(nil)
+        if let panel { Corner.shared.remove(panel) }
         panel = nil
         view = nil
         call = nil
@@ -60,46 +60,6 @@ final class CallPanel {
         onChoice(key, accept)
         timeout?.invalidate()
         timeout = Timer.scheduledTimer(withTimeInterval: 5, repeats: false) { [weak self] _ in self?.failed(key: key) }
-    }
-
-    private func makePanel(_ view: CallView) -> NSPanel {
-        let size = view.fittingSize
-        let panel = NSPanel(
-            contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless, .nonactivatingPanel],
-            backing: .buffered, defer: false)
-        panel.level = .statusBar
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
-        panel.isOpaque = false
-        panel.backgroundColor = .clear
-        panel.hasShadow = true
-        panel.hidesOnDeactivate = false
-        panel.isReleasedWhenClosed = false
-        panel.contentView = background(view)
-        if let screen = NSScreen.main?.visibleFrame {
-            panel.setFrame(NSRect(
-                x: screen.maxX - size.width - 12, y: screen.maxY - size.height - 12,
-                width: size.width, height: size.height), display: true)
-        }
-        return panel
-    }
-
-    private func background(_ view: NSView) -> NSView {
-        if #available(macOS 26.0, *) {
-            let glass = NSGlassEffectView()
-            glass.cornerRadius = 24
-            glass.contentView = view
-            return glass
-        }
-        let blur = NSVisualEffectView()
-        blur.material = .popover
-        blur.state = .active
-        blur.wantsLayer = true
-        blur.layer?.cornerRadius = 18
-        blur.layer?.masksToBounds = true
-        view.frame = blur.bounds
-        view.autoresizingMask = [.width, .height]
-        blur.addSubview(view)
-        return blur
     }
 }
 
@@ -117,7 +77,7 @@ final class CallView: NSView {
         super.init(frame: .zero)
         decline = RoundButton("phone.down.fill", "Decline", .systemRed, self, #selector(declinePressed))
         accept = RoundButton("phone.fill", "Accept", .systemGreen, self, #selector(acceptPressed))
-        later = CallButton(
+        later = PanelButton(
             image: NSImage(systemSymbolName: "xmark", accessibilityDescription: nil)!
                 .withSymbolConfiguration(.init(pointSize: 10, weight: .semibold))!,
             target: self, action: #selector(hidePressed))
@@ -182,12 +142,7 @@ final class CallView: NSView {
     @objc private func hidePressed() { hide() }
 }
 
-/// Works on the first click, even while another app is in front.
-private class CallButton: NSButton {
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-}
-
-private final class RoundButton: CallButton {
+private final class RoundButton: PanelButton {
     private let color: NSColor
 
     init(_ symbol: String, _ title: String, _ color: NSColor, _ target: AnyObject, _ action: Selector) {

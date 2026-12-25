@@ -30,6 +30,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.delegate = self
         menu.autoenablesItems = false
         statusItem.menu = menu
+        NSApp.mainMenu = editMenu()
         refreshIcon()
 
         server.key = pairing?.key
@@ -96,7 +97,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case "battery":
             battery = (message["level"] as? Int ?? 0, flag("charging"))
             refreshIcon()
-        case "notif" where (flag("canAnswer") || flag("canDecline")) && !flag("silent"):
+        case "notif" where (flag("canAnswer") || flag("canDecline")) && !flag("silent") && !notifier.isPaused:
             callPanel.show(PhoneCall(
                 key: text("key"), app: text("app"), name: text("title"), detail: text("text"),
                 icon: picture("icon").flatMap(NSImage.init(data:)), photo: picture("photo").flatMap(NSImage.init(data:)),
@@ -218,6 +219,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 isRinging ? "Stop Ringing" : "Ring Phone", isRinging ? "bell.slash" : "bell.and.waves.left.and.right",
                 #selector(toggleRing), enabled: connected))
             menu.addItem(action("Send Clipboard to Phone", "doc.on.clipboard", #selector(sendClipboard), enabled: connected))
+            let pause = action("Pause Pop-Ups", "moon", #selector(togglePause))
+            pause.state = notifier.isPaused ? .on : .off
+            menu.addItem(pause)
             if clipboard.needsPermission || notifier.isBlocked { menu.addItem(.separator()) }
             if clipboard.needsPermission {
                 menu.addItem(action("Turn On Automatic Clipboard…", "exclamationmark.circle", #selector(openClipboardSettings)))
@@ -233,6 +237,19 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(settings)
         menu.addItem(NSMenuItem(title: "Quit Hop", action: #selector(NSApplication.terminate), keyEquivalent: "q"))
         notifier.refreshPermission()
+    }
+
+    /// Never seen, but without it ⌘V and the like don't work while typing a reply.
+    private func editMenu() -> NSMenu {
+        let edit = NSMenu(title: "Edit")
+        edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+        edit.addItem(withTitle: "Cut", action: #selector(NSText.cut), keyEquivalent: "x")
+        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste), keyEquivalent: "v")
+        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll), keyEquivalent: "a")
+        let menu = NSMenu()
+        menu.addItem(withTitle: "Edit", action: nil, keyEquivalent: "").submenu = edit
+        return menu
     }
 
     private func settingsMenu() -> NSMenu {
@@ -276,6 +293,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         isRinging.toggle()
         server.send(["t": "ring", "on": isRinging])
     }
+
+    @objc private func togglePause() { notifier.isPaused.toggle() }
 
     @objc private func sendClipboard() { clipboard.sendNow() }
 

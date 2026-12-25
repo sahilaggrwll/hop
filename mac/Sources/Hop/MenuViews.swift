@@ -7,7 +7,7 @@ struct PhoneTrack {
 private let menuWidth: CGFloat = 290
 private let margin: CGFloat = 14
 
-private func label(_ size: CGFloat, _ weight: NSFont.Weight, _ color: NSColor) -> NSTextField {
+func label(_ size: CGFloat, _ weight: NSFont.Weight, _ color: NSColor) -> NSTextField {
     let field = NSTextField(labelWithString: "")
     field.font = .systemFont(ofSize: size, weight: weight)
     field.textColor = color
