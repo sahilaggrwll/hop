@@ -44,6 +44,8 @@ public final class LinkService extends NotificationListenerService {
     private final Set<String> ringing = new HashSet<>();
     /** Arrived while the Mac was away. The first one after it wakes is what brings the link back. */
     private final Map<String, Waiting> waiting = new LinkedHashMap<>();
+    /** Just sent. If the Mac turns out to be gone, these never arrived. */
+    private final Map<String, Waiting> justSent = new LinkedHashMap<>();
 
     private record Waiting(JSONObject message, long since) { }
 
@@ -91,6 +93,15 @@ public final class LinkService extends NotificationListenerService {
         }
         waiting.clear();
     }
+
+    /** The Mac went away without a goodbye, so send the last few seconds again once it's back. */
+    void linkLost() {
+        dropOld();
+        justSent.forEach(waiting::putIfAbsent);
+        justSent.clear();
+    }
+
+    private void dropOld() { justSent.values().removeIf(item -> SystemClock.elapsedRealtime() - item.since > 10_000); }
 
     // Battery
 
@@ -144,8 +155,12 @@ public final class LinkService extends NotificationListenerService {
                 "icon", appIcon(app), "photo", photo(n),
                 "canReply", replyAction(n) != null, "silent", silent,
                 "canAnswer", incomingCall && calls.can(true, sbn), "canDecline", incomingCall && calls.can(false, sbn));
-        if (!hub.send(message)) {
-            waiting.put(sbn.getKey(), new Waiting(message, SystemClock.elapsedRealtime()));
+        dropOld();
+        Waiting item = new Waiting(message, SystemClock.elapsedRealtime());
+        if (hub.send(message)) {
+            justSent.put(sbn.getKey(), item);
+        } else {
+            waiting.put(sbn.getKey(), item);
             hub.nudge();
         }
     }
@@ -154,6 +169,7 @@ public final class LinkService extends NotificationListenerService {
 
     private void gone(String key) {
         waiting.remove(key);
+        justSent.remove(key);
         ringing.remove(key);
         if (hub != null && shown.remove(key) != null) hub.send(Hub.message("notif_gone", "key", key));
     }

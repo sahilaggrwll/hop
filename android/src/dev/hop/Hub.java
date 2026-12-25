@@ -14,13 +14,18 @@ import android.net.NetworkRequest;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.ParcelFileDescriptor;
 import android.os.PowerManager;
 import android.os.SystemClock;
 import android.provider.Settings;
+import android.system.ErrnoException;
+import android.system.Os;
+import android.system.OsConstants;
 import android.util.Base64;
 import android.widget.Toast;
 import dev.hop.link.Link;
 import java.io.ByteArrayOutputStream;
+import java.io.EOFException;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.Socket;
@@ -197,6 +202,7 @@ final class Hub {
 
     /** Something happened that makes it worth trying again before the usual wait is over. */
     void nudge() {
+        send(message("pong")); // if connected, this finds out whether the Mac is still there
         if (link != null || wifi == null) return;
         long now = SystemClock.elapsedRealtime();
         if (now - lastNudge < 10_000) return;
@@ -249,7 +255,6 @@ final class Hub {
         if (tryAddress(network, last, key)) return true;
         LinkedBlockingQueue<InetSocketAddress> found = new LinkedBlockingQueue<>();
         List<InetSocketAddress> tried = new ArrayList<>();
-        tried.add(last);
         try (Finder finder = new Finder(app, network, (name, address) -> found.add(address))) {
             long end = SystemClock.elapsedRealtime() + 6000;
             for (long left = 6000; left > 0; left = end - SystemClock.elapsedRealtime()) {
@@ -269,10 +274,17 @@ final class Hub {
         try {
             socket.connect(address, 3000);
             socket.setSoTimeout(8000);
+            // A Mac that crashed or left the Wi-Fi says nothing. Give up once it hasn't confirmed a message for 4s.
+            try (ParcelFileDescriptor file = ParcelFileDescriptor.fromSocket(socket)) {
+                Os.setsockoptInt(file.getFileDescriptor(), OsConstants.IPPROTO_TCP, OsConstants.TCP_USER_TIMEOUT, 4000);
+            }
             return socket;
         } catch (IOException e) {
             socket.close();
             throw e;
+        } catch (ErrnoException e) {
+            socket.close();
+            throw new IOException(e);
         }
     }
 
@@ -304,9 +316,12 @@ final class Hub {
                 if (message.optString("t").equals("ping")) send(message("pong"));
                 else main.post(() -> handle(message));
             }
+        } catch (EOFException e) {
+            // The Mac said goodbye
         } catch (IOException | JSONException e) {
-            // Disconnected
+            main.post(() -> { if (service != null) service.linkLost(); });
         }
+        wakeLock.acquire(15_000); // long enough to try again a few times while the phone sleeps
         link = null;
         opened.close();
         main.post(macPlayer::clear);
