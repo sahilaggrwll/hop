@@ -20,14 +20,23 @@ final class PairPanel: NSObject, NSWindowDelegate {
             cancelTitle: "Cancel", confirm: nil)
     }
 
-    func showCode(_ digits: String, confirm: @escaping () -> Void) {
+    /// `approve` asks who's there, and says whether this Mac's owner agreed.
+    func showCode(
+        _ digits: String, approve: @escaping (@escaping (Bool) -> Void) -> Void, confirm: @escaping () -> Void
+    ) {
         show(
             "Does your phone show this code?", code: digits,
             detail: "If the codes are different, press Cancel.", cancelTitle: "Cancel"
         ) { [weak self] in
             self?.confirm.isEnabled = false
-            self?.detail.stringValue = "Now confirm on your phone."
-            confirm()
+            approve { approved in
+                // The window may have closed or moved on to another code in the meantime.
+                guard let self, self.isVisible, !self.code.isHidden, self.code.digits == digits else { return }
+                self.confirm.isEnabled = !approved
+                self.detail.stringValue = approved
+                    ? "Now confirm on your phone." : "Pairing needs Touch ID or this Mac's password."
+                if approved { confirm() }
+            }
         }
     }
 

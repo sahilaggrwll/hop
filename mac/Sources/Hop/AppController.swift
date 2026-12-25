@@ -1,5 +1,6 @@
 import AppKit
 import HopCore
+import LocalAuthentication
 import ServiceManagement
 
 final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
@@ -39,7 +40,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         server.onConnect = { [weak self] in self?.phoneConnected($0) }
         server.onDisconnect = { [weak self] in self?.phoneDisconnected() }
         server.onMessage = { [weak self] in self?.handle($0) }
-        server.onPairingCode = { [weak self] code, confirm in self?.pairPanel.showCode(code, confirm: confirm) }
+        server.onPairingCode = { [weak self] code, confirm in
+            self?.pairPanel.showCode(code, approve: { self?.askOwner(then: $0) }, confirm: confirm)
+        }
         server.onPairingEnded = { [weak self] in self?.pairingEnded() }
         server.onPaired = { [weak self] in self?.paired($0, $1) }
         server.start()
@@ -142,6 +145,17 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         server.allowPairing = true
         pairPanel.onClose = { [weak self] in self?.server.allowPairing = false }
         pairPanel.showWaiting(macName: macName, address: "\(localAddress() ?? "?"):\(port)")
+    }
+
+    /// Whoever pairs a phone gets to send to this Mac and read its clipboard, so being at the keyboard isn't enough.
+    private func askOwner(then done: @escaping (Bool) -> Void) {
+        let context = LAContext()
+        context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "pair with a phone") { allowed, _ in
+            DispatchQueue.main.async {
+                context.invalidate() // also keeps it alive until now
+                done(allowed)
+            }
+        }
     }
 
     private func pairingEnded() {

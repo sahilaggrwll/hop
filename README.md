@@ -67,7 +67,8 @@ If the Android tools are somewhere else, set `ANDROID_HOME` and `JAVA_HOME` firs
    4. Turn USB debugging off again, and Auto Blocker back on. Some banking apps won't open while debugging is on.
 2. Open Hop and allow each item it lists. If the notification switch is greyed out, tap it once and close the
    message. Then open **App info**, tap **⋮ > Allow restricted settings**, and try again.
-3. Tap your Mac's name. Check that both screens show the same code, and confirm on both.
+3. Tap your Mac's name. Check that both screens show the same code, and confirm on both. The Mac asks for Touch ID or
+   your password.
 
 The same steps install updates.
 
@@ -147,7 +148,7 @@ The phone and the Mac talk directly to each other over Wi-Fi. There is no server
 
 Pairing uses a fresh key exchange (P-256), and the six-digit code shows that nobody is in the middle. After that, every
 message is encrypted (AES-256-GCM) with new keys for each connection. The Mac ignores anyone without the
-pairing key, and accepts pairing only while its pairing window is open.
+pairing key, and accepts pairing only while its pairing window is open and after Touch ID or your password.
 
 This design hasn't been reviewed by an outside expert. If you find a weakness, please open an issue.
 
