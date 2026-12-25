@@ -1,22 +1,45 @@
+import dev.hop.link.Ask;
 import dev.hop.link.Link;
 import java.io.DataInputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.net.Inet4Address;
+import java.net.NetworkInterface;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Collections;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
 
 /** Plays the phone against the real Mac server. See run.sh. */
 public class FakePhone {
     static int port, passed;
+
+    /** Asks as the phone does on its own hotspot. */
+    static void finds() throws Exception {
+        for (NetworkInterface on : Collections.list(NetworkInterface.getNetworkInterfaces())) {
+            if (!on.isUp() || on.isLoopback() || on.isPointToPoint() || !on.supportsMulticast()
+                    || on.inetAddresses().noneMatch(Inet4Address.class::isInstance)) continue;
+            LinkedBlockingQueue<Integer> found = new LinkedBlockingQueue<>();
+            try (Ask ask = new Ask(on)) {
+                new Thread(() -> ask.run((name, address) -> { if (name.startsWith("Test Mac")) found.add(address.getPort()); })).start();
+                Integer answer = found.poll(5, TimeUnit.SECONDS);
+                check("a direct question finds the Mac", answer != null && answer == port);
+            }
+            return;
+        }
+        System.out.println("  skip  a direct question finds the Mac (no Wi-Fi)");
+    }
 
     public static void main(String[] args) throws Exception {
         port = Integer.parseInt(args[0]);
         Path keyFile = Path.of(args[2]);
         switch (args[1]) {
             case "pair" -> {
+                finds();
                 Link link = Link.pair(dial());
                 System.out.println("code " + link.code);
                 link.send("{\"t\":\"pair_ok\",\"name\":\"Fake Phone\"}");

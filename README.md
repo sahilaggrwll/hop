@@ -113,6 +113,8 @@ encrypted.
 ## Good to know
 
 - Both devices must be on the same Wi-Fi. Guest networks often block devices from seeing each other.
+- The phone's own hotspot works too, on Android 16 and later. Connect the Mac to it, and Hop finds the Mac by itself.
+  Hop's own messages don't use your mobile data.
 - If Touch ID can't be used, such as with the lid closed, macOS asks for your password instead.
 - Hop never sends text that a password manager marks as secret.
 - To see and answer phone calls on the Mac, open Hop on the phone and tap **Allow** next to **Phone calls**. Android

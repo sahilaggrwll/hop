@@ -11,6 +11,8 @@ import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.net.NetworkRequest;
+import android.net.TetheringInterface;
+import android.net.TetheringManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
@@ -31,6 +33,8 @@ import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -59,7 +63,11 @@ final class Hub {
     private final ExecutorService sender = Executors.newSingleThreadExecutor();
     private final PowerManager.WakeLock wakeLock;
     private volatile Network wifi;
+    /** The name Android gives this phone's own hotspot, or null while it's off. */
+    private volatile String hotspot;
     private volatile Link link;
+    /** The Wi-Fi that link goes over, or null for the hotspot. */
+    private volatile Network linkNetwork;
     private LinkService service;
     private Thread connector;
     private long lastNudge;
@@ -86,9 +94,29 @@ final class Hub {
                     }
 
                     @Override public void onLost(Network network) {
+                        if (network.equals(linkNetwork)) hangUp();
                         if (!network.equals(wifi)) return;
                         wifi = null;
-                        hangUp();
+                        changed();
+                    }
+                });
+        if (HOTSPOT_WORKS) watchHotspot();
+    }
+
+    /** Android tells apps about the phone's own hotspot only since version 16. */
+    static final boolean HOTSPOT_WORKS = Build.VERSION.SDK_INT >= 36;
+
+    private void watchHotspot() {
+        app.getSystemService(TetheringManager.class).registerTetheringEventCallback(app.getMainExecutor(),
+                new TetheringManager.TetheringEventCallback() {
+                    @Override public void onTetheredInterfacesChanged(Set<TetheringInterface> interfaces) {
+                        String now = null;
+                        for (TetheringInterface each : interfaces) {
+                            if (each.getType() == TetheringManager.TETHERING_WIFI) now = each.getInterface();
+                        }
+                        if (Objects.equals(now, hotspot)) return;
+                        hotspot = now;
+                        if (now != null) retryNow(); else if (linkNetwork == null) hangUp();
                         changed();
                     }
                 });
@@ -98,8 +126,10 @@ final class Hub {
 
     boolean isPaired() { return prefs.contains("key"); }
     boolean isConnected() { return link != null; }
-    boolean hasWifi() { return wifi != null; }
+    /** There is a Wi-Fi or a hotspot that the Mac could be on. */
+    boolean canLook() { return wifi != null || hotspot != null; }
     Network wifi() { return wifi; }
+    String hotspot() { return hotspot; }
     String macName() { return prefs.getString("mac", "Mac"); }
 
     String phoneName() {
@@ -107,7 +137,8 @@ final class Hub {
         return name == null || name.isEmpty() ? Build.MODEL : name;
     }
 
-    void savePairing(byte[] key, String mac, InetSocketAddress address) {
+    void savePairing(byte[] key, String mac, Finder.Place place) {
+        InetSocketAddress address = place.address();
         prefs.edit()
                 .putString("key", Base64.encodeToString(key, Base64.NO_WRAP))
                 .putString("mac", mac)
@@ -203,7 +234,7 @@ final class Hub {
     /** Something happened that makes it worth trying again before the usual wait is over. */
     void nudge() {
         send(message("pong")); // if connected, this finds out whether the Mac is still there
-        if (link != null || wifi == null) return;
+        if (link != null || !canLook()) return;
         long now = SystemClock.elapsedRealtime();
         if (now - lastNudge < 10_000) return;
         lastNudge = now;
@@ -230,17 +261,16 @@ final class Hub {
     private void connectLoop() {
         int failures = 0;
         while (!Thread.currentThread().isInterrupted()) {
-            Network network = wifi;
             String key = prefs.getString("key", null);
-            boolean worked = network != null && key != null
-                    && connect(network, Base64.decode(key, Base64.NO_WRAP));
+            boolean ready = canLook() && key != null;
+            boolean worked = ready && connect(Base64.decode(key, Base64.NO_WRAP));
             failures = worked ? 0 : failures + 1;
-            // 2s, 4s, 8s ... up to 5 minutes. Wi-Fi, the screen or a notification cuts it short.
+            // 2s, 4s, 8s ... up to 5 minutes. Wi-Fi, a hotspot, the screen or a notification cuts it short.
             long longest = watching ? 3000 : 300_000;
-            long wait = network == null || key == null ? 0 : Math.min(longest, 1000L << Math.min(failures, 9));
+            long wait = ready ? Math.min(longest, 1000L << Math.min(failures, 9)) : 0;
             try {
                 synchronized (this) {
-                    if (!retry) wait(wait); // 0 waits until there is Wi-Fi and a paired Mac
+                    if (!retry) wait(wait); // 0 waits until there is somewhere to look and a paired Mac
                     retry = false;
                 }
             } catch (InterruptedException e) {
@@ -250,18 +280,19 @@ final class Hub {
     }
 
     /** Tries the last known address, then looks for the Mac. Returns once disconnected. */
-    private boolean connect(Network network, byte[] key) {
+    private boolean connect(byte[] key) {
         InetSocketAddress last = new InetSocketAddress(prefs.getString("host", ""), prefs.getInt("port", 0));
-        if (tryAddress(network, last, key)) return true;
-        LinkedBlockingQueue<InetSocketAddress> found = new LinkedBlockingQueue<>();
-        List<InetSocketAddress> tried = new ArrayList<>();
-        try (Finder finder = new Finder(app, network, (name, address) -> found.add(address))) {
+        Network joined = wifi;
+        if (joined != null && tryPlace(new Finder.Place(last, joined), key)) return true;
+        LinkedBlockingQueue<Finder.Place> found = new LinkedBlockingQueue<>();
+        List<Finder.Place> tried = new ArrayList<>();
+        try (Finder finder = new Finder(app, wifi, hotspot, (name, place) -> found.add(place))) {
             long end = SystemClock.elapsedRealtime() + 6000;
             for (long left = 6000; left > 0; left = end - SystemClock.elapsedRealtime()) {
-                InetSocketAddress address = found.poll(left, TimeUnit.MILLISECONDS);
-                if (address == null || tried.contains(address)) continue;
-                tried.add(address);
-                if (tryAddress(network, address, key)) return true;
+                Finder.Place place = found.poll(left, TimeUnit.MILLISECONDS);
+                if (place == null || tried.contains(place)) continue;
+                tried.add(place);
+                if (tryPlace(place, key)) return true;
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -269,10 +300,10 @@ final class Hub {
         return false;
     }
 
-    static Socket dial(Network network, InetSocketAddress address) throws IOException {
-        Socket socket = network.getSocketFactory().createSocket();
+    static Socket dial(Finder.Place place) throws IOException {
+        Socket socket = place.network() == null ? new Socket() : place.network().getSocketFactory().createSocket();
         try {
-            socket.connect(address, 3000);
+            socket.connect(place.address(), 3000);
             socket.setSoTimeout(8000);
             // A Mac that crashed or left the Wi-Fi says nothing. Give up once it hasn't confirmed a message for 4s.
             try (ParcelFileDescriptor file = ParcelFileDescriptor.fromSocket(socket)) {
@@ -288,24 +319,27 @@ final class Hub {
         }
     }
 
-    private boolean tryAddress(Network network, InetSocketAddress address, byte[] key) {
+    private boolean tryPlace(Finder.Place place, byte[] key) {
+        InetSocketAddress address = place.address();
         if (address.isUnresolved() || address.getPort() == 0) return false;
         Link opened = null;
         try {
-            Socket socket = dial(network, address);
+            Socket socket = dial(place);
             opened = Link.open(socket, key);
             opened.send(message("hello", "name", phoneName()).toString());
             JSONObject hello = new JSONObject(opened.read()); // fails unless it's our Mac
             socket.setSoTimeout(200_000); // the Mac pings every 90 seconds
-            prefs.edit()
-                    .putString("mac", hello.optString("name", macName()))
-                    .putString("host", address.getAddress().getHostAddress())
-                    .putInt("port", address.getPort())
-                    .apply();
+            SharedPreferences.Editor edit = prefs.edit().putString("mac", hello.optString("name", macName()));
+            // A hotspot hands out new addresses each time, so keep the one from Wi-Fi.
+            if (place.network() != null) {
+                edit.putString("host", address.getAddress().getHostAddress()).putInt("port", address.getPort());
+            }
+            edit.apply();
         } catch (IOException | JSONException e) {
             if (opened != null) opened.close();
             return false;
         }
+        linkNetwork = place.network();
         link = opened;
         main.post(() -> { if (service != null) service.sendEverything(); });
         changed();

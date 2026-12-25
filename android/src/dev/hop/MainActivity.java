@@ -30,6 +30,8 @@ import dev.hop.link.Link;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.Socket;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import org.json.JSONException;
@@ -43,7 +45,8 @@ public final class MainActivity extends Activity {
     private Ui ui;
     private LinearLayout page;
     private Finder finder;
-    private final Map<String, InetSocketAddress> macs = new TreeMap<>();
+    private List<Object> lookingOn = List.of();
+    private final Map<String, Finder.Place> macs = new TreeMap<>();
     private Pairing pairing;
 
     @Override protected void onCreate(Bundle state) {
@@ -99,7 +102,7 @@ public final class MainActivity extends Activity {
     private String status() {
         if (!hub.isPaired()) return "Connect your phone and your Mac";
         if (hub.isConnected()) return "Connected to " + hub.macName();
-        return hub.hasWifi() ? "Looking for " + hub.macName() + "…" : "Waiting for Wi-Fi";
+        return hub.canLook() ? "Looking for " + hub.macName() + "…" : "Waiting for Wi-Fi";
     }
 
     /** Lists the permissions still missing. Returns true once the essential one is there. */
@@ -194,18 +197,23 @@ public final class MainActivity extends Activity {
     private void drawPairing() {
         ui.section(page, "Choose your Mac");
         LinearLayout card = ui.card(page);
-        if (!hub.hasWifi()) {
+        if (!hub.canLook()) {
             stopLooking();
-            ui.row(card, R.drawable.ic_laptop, Ui.BLUE, "No Wi-Fi", "Join the same Wi-Fi as your Mac", null);
+            ui.row(card, R.drawable.ic_laptop, Ui.BLUE, "No Wi-Fi", Hub.HOTSPOT_WORKS
+                    ? "Join the same Wi-Fi as your Mac, or turn on this phone's hotspot and connect your Mac to it"
+                    : "Join the same Wi-Fi as your Mac", null);
             return;
         }
+        List<Object> now = Arrays.asList(hub.wifi(), hub.hotspot());
+        if (!now.equals(lookingOn)) stopLooking();
         if (finder == null) {
-            finder = new Finder(this, hub.wifi(), (name, address) -> hub.main.post(() -> {
-                if (!address.equals(macs.put(name, address))) draw();
+            lookingOn = now;
+            finder = new Finder(this, hub.wifi(), hub.hotspot(), (name, place) -> hub.main.post(() -> {
+                if (!place.equals(macs.put(name, place))) draw();
             }));
         }
-        macs.forEach((name, address) ->
-                ui.row(card, R.drawable.ic_laptop, Ui.BLUE, name, "Tap to pair", () -> pairWith(address)));
+        macs.forEach((name, place) ->
+                ui.row(card, R.drawable.ic_laptop, Ui.BLUE, name, "Tap to pair", () -> pairWith(place)));
         if (macs.isEmpty()) {
             LinearLayout row = ui.row(card, R.drawable.ic_laptop, Ui.BLUE, "Looking for your Mac…",
                     "Open Hop on your Mac and choose Pair Phone", null);
@@ -249,7 +257,9 @@ public final class MainActivity extends Activity {
                     String[] parts = field.getText().toString().trim().split(":");
                     try {
                         int port = parts.length > 1 ? Integer.parseInt(parts[1]) : DEFAULT_PORT;
-                        pairWith(new InetSocketAddress(InetAddresses.parseNumericAddress(parts[0]), port));
+                        pairWith(new Finder.Place(
+                                new InetSocketAddress(InetAddresses.parseNumericAddress(parts[0]), port),
+                                hub.hotspot() == null ? hub.wifi() : null));
                     } catch (IllegalArgumentException e) {
                         hub.toast("That isn't a valid address");
                     }
@@ -257,25 +267,25 @@ public final class MainActivity extends Activity {
                 .show();
     }
 
-    private void pairWith(InetSocketAddress address) {
-        if (pairing != null || hub.wifi() == null) return;
-        pairing = new Pairing(address);
+    private void pairWith(Finder.Place place) {
+        if (pairing != null || !hub.canLook()) return;
+        pairing = new Pairing(place);
         new Thread(pairing, "hop-pair").start();
     }
 
     /** One attempt. The key is kept only after someone has confirmed the code on both sides. */
     private final class Pairing implements Runnable {
-        private final InetSocketAddress address;
+        private final Finder.Place place;
         private AlertDialog dialog;
         private Link link;
         private String macName;
         private boolean confirmed;
 
-        Pairing(InetSocketAddress address) { this.address = address; }
+        Pairing(Finder.Place place) { this.place = place; }
 
         @Override public void run() {
             try {
-                Socket socket = Hub.dial(hub.wifi(), address);
+                Socket socket = Hub.dial(place);
                 Link opened = Link.pair(socket);
                 socket.setSoTimeout(120_000);
                 hub.main.post(() -> showCode(opened));
@@ -325,7 +335,7 @@ public final class MainActivity extends Activity {
 
         private void finishIfAgreed() {
             if (pairing != this || !confirmed || macName == null) return;
-            hub.savePairing(link.newKey, macName, address);
+            hub.savePairing(link.newKey, macName, place);
             end(null);
         }
 

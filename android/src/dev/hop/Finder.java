@@ -4,28 +4,48 @@ import android.content.Context;
 import android.net.Network;
 import android.net.nsd.NsdManager;
 import android.net.nsd.NsdServiceInfo;
+import dev.hop.link.Ask;
+import java.io.IOException;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.NetworkInterface;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Executor;
 
-/** Looks for Macs running Hop on this Wi-Fi until closed. */
+/** Looks for Macs running Hop until closed. */
 final class Finder implements AutoCloseable, NsdManager.DiscoveryListener {
-    interface Found { void mac(String name, InetSocketAddress address); }
+    /** Where a Mac is. There is no network for one that's connected to this phone's own hotspot. */
+    record Place(InetSocketAddress address, Network network) { }
+
+    interface Found { void mac(String name, Place place); }
 
     private static final Executor DIRECT = Runnable::run;
 
     private final NsdManager nsd;
+    private Ask ask;
     private final Found found;
     private final List<NsdManager.ServiceInfoCallback> lookups = new ArrayList<>();
     private boolean closed;
 
-    Finder(Context context, Network network, Found found) {
+    /** Looks on the Wi-Fi this phone has joined and on its own hotspot. Either can be null. */
+    Finder(Context context, Network network, String hotspot, Found found) {
         this.found = found;
+        if (hotspot != null) askOn(hotspot);
         nsd = context.getSystemService(NsdManager.class);
-        nsd.discoverServices("_hop._tcp", NsdManager.PROTOCOL_DNS_SD, network, DIRECT, this);
+        if (network != null) nsd.discoverServices("_hop._tcp", NsdManager.PROTOCOL_DNS_SD, network, DIRECT, this);
+    }
+
+    private void askOn(String hotspot) {
+        try {
+            NetworkInterface on = NetworkInterface.getByName(hotspot);
+            if (on == null) return;
+            Ask asking = ask = new Ask(on);
+            new Thread(() -> asking.run((name, address) -> found.mac(name, new Place(address, null))), "hop-ask").start();
+        } catch (IOException e) {
+            // It was just turned off
+        }
     }
 
     @Override public synchronized void onServiceFound(NsdServiceInfo service) {
@@ -34,7 +54,8 @@ final class Finder implements AutoCloseable, NsdManager.DiscoveryListener {
             @Override public void onServiceUpdated(NsdServiceInfo info) {
                 for (InetAddress address : info.getHostAddresses()) {
                     if (address instanceof Inet4Address) {
-                        found.mac(info.getServiceName(), new InetSocketAddress(address, info.getPort()));
+                        found.mac(info.getServiceName(),
+                                new Place(new InetSocketAddress(address, info.getPort()), info.getNetwork()));
                     }
                 }
             }
@@ -52,6 +73,7 @@ final class Finder implements AutoCloseable, NsdManager.DiscoveryListener {
     @Override public synchronized void close() {
         if (closed) return;
         closed = true;
+        if (ask != null) ask.close();
         for (NsdManager.ServiceInfoCallback lookup : lookups) nsd.unregisterServiceInfoCallback(lookup);
         lookups.clear();
         try {

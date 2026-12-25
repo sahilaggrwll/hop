@@ -8,7 +8,7 @@ server=
 trap '[ -n "$server" ] && kill "$server" 2>/dev/null; rm -rf "$work"' EXIT
 
 swift build --package-path mac --product hop-testserver 2>&1 | grep -E 'error|Compiling|complete' || true
-"$JAVA_HOME/bin/javac" -d "$work" android/src/dev/hop/link/Link.java test/FakePhone.java
+"$JAVA_HOME/bin/javac" -d "$work" android/src/dev/hop/link/*.java test/FakePhone.java
 
 echo "== one-time codes"
 mac/.build/debug/hop-testserver codes
